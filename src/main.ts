@@ -1,6 +1,7 @@
-import { Component, OnDestroy, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, OnDestroy, computed, provideZonelessChangeDetection, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { createClient } from '@supabase/supabase-js';
+import { suggestAnswer } from './answer-hint.mjs';
 import { config } from './config.generated';
 
 type Mode = 'elimination' | 'points';
@@ -33,6 +34,21 @@ class Game implements OnDestroy {
   readonly invite = signal(location.pathname.match(/^\/sala\/([a-f0-9]{10})\/?$/i)?.[1]?.toUpperCase() ?? '');
   readonly screen = signal<'create' | 'join'>(this.invite() ? 'join' : 'create');
   readonly mode = signal<Mode>('elimination');
+  readonly hintOpen = signal(false);
+  readonly slideDistance = signal(0);
+  readonly drag = signal({ x: 0, y: 0 });
+  readonly segments = computed(() => (this.room()?.prompt ?? '').split('___'));
+  readonly previewAnswers = computed(() => {
+    const hand = this.room()?.hand ?? [];
+    return this.selected().map(id => hand.find(card => card.id === id)?.body);
+  });
+  readonly hint = computed(() => {
+    const room = this.room();
+    const selected = this.selected();
+    if (!room?.prompt || room.phase !== 'pick' || room.playedCards.length || selected.length >= room.pickCount) return null;
+    return suggestAnswer(room.prompt, selected.length, room.hand, selected);
+  });
+  readonly mostVotes = computed(() => Math.max(0, ...(this.room()?.entries ?? []).map(entry => entry.votes ?? 0)));
 
   formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
     const prefix = precedingText.trimEnd().replace(/[¿¡«“"'(]+$/u, '').trimEnd();
@@ -46,11 +62,15 @@ class Game implements OnDestroy {
   }
 
   private votingEntries(room: Room): Entry[] {
+    if (room.phase !== 'vote') {
+      return [...room.entries].sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0));
+    }
+
     const viewer = room.players.find(player => player.mine);
     if (!viewer || room.entries.length === 0) return room.entries;
 
     return room.entries
-      .filter(entry => room.phase !== 'vote' || !entry.mine)
+      .filter(entry => !entry.mine)
       .map(entry => {
         // La clave da a cada votante un orden estable para estas jugadas.
         const key = `${viewer.id}:${entry.id}`;
@@ -138,6 +158,9 @@ class Game implements OnDestroy {
       if (this.room()?.round !== next.round || this.room()?.phase !== next.phase) {
         this.index.set(0);
         this.selected.set([]);
+        this.hintOpen.set(false);
+        this.slideDistance.set(0);
+        this.cancelGesture();
       }
       if (action === 'reroll' || next.playedCards.length) this.selected.set([]);
       next.entries = this.votingEntries(next);
@@ -222,9 +245,12 @@ class Game implements OnDestroy {
     });
   }
 
-  move(delta: number) {
+  move(delta: number, event?: Event) {
+    event?.preventDefault();
     const count = this.room()?.entries.length ?? 0;
-    if (count) this.index.update(position => (position + delta + count) % count);
+    if (count < 2) return;
+    this.slideDistance.set(delta * 30);
+    this.index.update(position => (position + delta + count) % count);
   }
 
   vote(entry: Entry) {
@@ -241,10 +267,24 @@ class Game implements OnDestroy {
     this.gesture = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
   }
 
+  moveGesture(event: PointerEvent) {
+    const start = this.gesture;
+    if (!start || event.pointerId !== start.pointer) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      this.drag.set({ x: Math.max(-35, Math.min(35, dx * 0.3)), y: 0 });
+    } else {
+      const current = this.room();
+      const canVote = current?.phase === 'vote' && !current.voted && !!this.seconds();
+      this.drag.set({ x: 0, y: canVote ? Math.max(-24, Math.min(0, dy * 0.3)) : 0 });
+    }
+  }
+
   endGesture(event: PointerEvent, entry: Entry) {
     const start = this.gesture;
-    this.gesture = null;
     if (!start || event.pointerId !== start.pointer) return;
+    this.cancelGesture();
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy)) this.move(dx < 0 ? 1 : -1);
@@ -253,6 +293,7 @@ class Game implements OnDestroy {
 
   cancelGesture() {
     this.gesture = null;
+    this.drag.set({ x: 0, y: 0 });
   }
 }
 

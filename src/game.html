@@ -69,39 +69,90 @@
           <label for="invite-link">Enlace de invitación</label>
           <div class="copy">
             <input id="invite-link" type="url" readonly [value]="inviteLink" (focus)="$any($event.target).select()">
-            <button type="button" class="secondary" (click)="copyLink()">{{ copied() ? 'Copiado' : 'Copiar enlace' }}</button>
+            <button type="button" class="secondary" [class.copied]="copied()" (click)="copyLink()">{{ copied() ? 'Copiado' : 'Copiar enlace' }}</button>
           </div>
           @if (current.host) {
             <button type="button" class="primary" [disabled]="busy() || current.players.length < 2" (click)="request('start')">Empezar partida <span aria-hidden="true">→</span></button>
           } @else { <p class="status">Esperando a que el anfitrión empiece la partida.</p> }
         </div>
       } @else {
-        <div class="prompt round-card">
-          <div class="round-top"><span class="caption">✦ &nbsp; Ronda {{ current.round }}</span>
-          @if (current.deadline) { <span class="clock" [class.ending]="seconds() <= 5" aria-label="Segundos restantes">{{ seconds() }} s</span> }</div>
-          <h1>{{ current.prompt }}</h1>
-          @if (current.phase === 'pick' && current.pickCount > 1) {
-            <span class="caption">Juega {{ current.pickCount }} cartas en orden</span>
-          }
-        </div>
+        @for (round of [current.round]; track round) {
+          <div class="prompt round-card">
+            <div class="round-top">
+              <span class="caption">✦ &nbsp; Ronda {{ round }}</span>
+              @if (current.deadline) {
+                <span class="clock" [class.ending]="seconds() <= 5" aria-label="Segundos restantes">{{ seconds() }} s</span>
+              }
+            </div>
+            <h1>
+              @if (current.phase === 'pick' && previewAnswers().length && segments().length > 1) {
+                @for (segment of segments(); track $index; let first = $first, last = $last) {
+                  <span>{{ segment }}</span>
+                  @if (!last) {
+                    @if (previewAnswers()[$index]; as answer) {
+                      @for (text of [answer]; track text) {
+                        <strong class="draft-answer">{{ formatAnswer(text, segment, first) }}</strong>
+                      }
+                    } @else {
+                      <span class="draft-blank">___</span>
+                    }
+                  }
+                }
+              } @else {
+                {{ current.prompt }}
+              }
+            </h1>
+            @if (current.phase === 'pick' && segments().length === 1 && previewAnswers()[0]; as answer) {
+              @for (text of [answer]; track text) {
+                <p class="draft-answer draft-line">{{ formatAnswer(text) }}</p>
+              }
+            }
+            @if (current.phase === 'pick' && current.pickCount > 1) {
+              <span class="caption">Juega {{ current.pickCount }} cartas en orden</span>
+            }
+          </div>
+        }
         @if (current.phase === 'pick') {
-          <div class="play-heading"><h2>Tu mano</h2><span class="muted">{{ current.hand.length }} {{ current.hand.length === 1 ? 'carta' : 'cartas' }}</span></div>
+          @let canAskHint = current.hand.length > 0 && !current.playedCards.length && selected().length < current.pickCount;
+          @let activeHint = canAskHint && hintOpen() ? hint() : null;
+          <div class="play-heading">
+            <h2>Tu mano</h2>
+            <div class="hand-tools">
+              <span class="muted">{{ current.hand.length }} {{ current.hand.length === 1 ? 'carta' : 'cartas' }}</span>
+              @if (canAskHint) {
+                <button type="button" class="secondary hint-button" aria-controls="answer-hint"
+                  [attr.aria-expanded]="hintOpen()" [disabled]="!seconds()" (click)="hintOpen.set(!hintOpen())">
+                  {{ hintOpen() ? 'Ocultar pista' : 'Pedir pista' }}
+                </button>
+              }
+            </div>
+          </div>
           @if (!current.hand.length) { <p class="status">Te has quedado sin cartas. Puedes seguir votando.</p> }
           @else {
+            @if (canAskHint && hintOpen()) {
+              <p class="hint" id="answer-hint" role="status">
+                @if (current.pickCount > 1) { <strong>Hueco {{ selected().length + 1 }}.</strong> }
+                {{ activeHint?.advice ?? 'Lee la frase con distintas cartas y quédate con el giro que te haga más gracia.' }}
+              </p>
+            }
             <div class="hand">
               @for (card of current.hand; track card.id) {
                 @let position = (current.playedCards.length ? current.playedCards : selected()).indexOf(card.id);
+                @let suggested = activeHint?.cardId === card.id;
                 <button type="button" class="reply hand-card" [class.selected]="position >= 0"
+                  [class.suggested]="suggested" [style.--deal-step]="$index"
+                  [attr.aria-describedby]="suggested ? 'answer-hint' : null"
                   [attr.aria-pressed]="position >= 0"
                   [disabled]="!!current.playedCards.length || busy() || !seconds()"
                   (click)="selectCard(card.id, current.pickCount)">
                   @if (position >= 0 && current.pickCount > 1) { <span class="pick-position" [attr.aria-label]="'Respuesta ' + (position + 1)">{{ position + 1 }}.</span> }
                   {{ formatAnswer(card.body) }}
+                  @if (suggested) { <span class="hint-mark">Pista</span> }
                 </button>
               }
             </div>
             @if (current.playedCards.length) {
-              <p class="status">{{ current.mode === 'points' ? 'Jugada enviada. Tu mano vuelve a tener seis cartas.' : 'Jugada enviada. Esperando al resto.' }}</p>
+              <p class="status action-feedback" role="status">{{ current.mode === 'points' ? 'Jugada enviada. Tu mano vuelve a tener seis cartas.' : 'Jugada enviada. Esperando al resto.' }}</p>
             }
             @else {
               <div class="actions">
@@ -113,72 +164,83 @@
             }
           }
         } @else {
-          <div class="play-heading">
-            <h2>{{ current.phase === 'vote' ? 'Vota una respuesta' : current.phase === 'finished' ? 'Fin de la partida' : 'Resultado de la ronda' }}</h2>
-            @if (current.entries.length) { <span class="muted">{{ index() + 1 }} / {{ current.entries.length }}</span> }
-          </div>
-          @if (current.phase === 'finished') {
-            <p class="status">{{ winners ? 'Victoria de ' + winners : 'La partida termina sin ganador.' }}</p>
-          }
-          @if (current.entries[index()]; as entry) {
-            @let segments = (current.prompt ?? '').split('___');
-            <div class="carousel" aria-label="Carrusel de respuestas">
-              <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(-1)" aria-label="Respuesta anterior">←</button>
-              <article
-                class="entry"
-                tabindex="0"
-                (keydown.arrowleft)="move(-1)"
-                (keydown.arrowright)="move(1)"
-                (pointerdown)="startGesture($event)"
-                (pointerup)="endGesture($event, entry)"
-                (pointercancel)="cancelGesture()"
-              >
-                <span class="caption">{{ entry.author || (entry.mine ? 'Tu jugada' : 'Respuesta anónima') }}</span>
-                <div class="entry-text">
-                  @if (current.prompt) {
-                    <p class="entry-prompt">
-                      @for (segment of segments; track $index; let first = $first, last = $last) {
-                        <span>{{ segment }}</span>
-                        @if (!last) {
-                          <strong class="entry-answer">{{ formatAnswer(entry.answers.at($index) ?? '___', segment, first) }}</strong>
-                        }
+          @for (phase of [current.phase]; track phase) {
+            <div class="play-heading">
+              <h2 class="phase-title">{{ phase === 'vote' ? 'Vota una respuesta' : phase === 'finished' ? 'Fin de la partida' : 'Resultado de la ronda' }}</h2>
+              @if (current.entries.length) { <span class="muted">{{ index() + 1 }} / {{ current.entries.length }}</span> }
+            </div>
+            @if (phase === 'finished') {
+              <p class="final-result" role="status">{{ winners ? 'Victoria de ' + winners : 'La partida termina sin ganador.' }}</p>
+            }
+            @if (current.entries[index()]; as entry) {
+              <div class="carousel" tabindex="0" role="group" aria-label="Carrusel de respuestas"
+                (keydown.arrowleft)="move(-1, $event)" (keydown.arrowright)="move(1, $event)">
+                <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(-1)" aria-label="Respuesta anterior">←</button>
+                @for (card of [entry]; track card.id) {
+                  @let leading = card.votes !== null && mostVotes() > 0 && card.votes === mostVotes();
+                  <article
+                    class="entry"
+                    [class.entry-leading]="leading"
+                    [style.--slide-x]="slideDistance() + 'px'"
+                    [style.--drag-x]="drag().x + 'px'"
+                    [style.--drag-y]="drag().y + 'px'"
+                    (pointerdown)="startGesture($event)"
+                    (pointermove)="moveGesture($event)"
+                    (pointerup)="endGesture($event, card)"
+                    (pointercancel)="cancelGesture()"
+                    (lostpointercapture)="cancelGesture()"
+                  >
+                    <span class="caption">{{ card.author || (card.mine ? 'Tu jugada' : 'Respuesta anónima') }}</span>
+                    <div class="entry-text">
+                      @if (current.prompt) {
+                        <p class="entry-prompt">
+                          @for (segment of segments(); track $index; let first = $first, last = $last) {
+                            <span>{{ segment }}</span>
+                            @if (!last) {
+                              <strong class="entry-answer">{{ formatAnswer(card.answers.at($index) ?? '___', segment, first) }}</strong>
+                            }
+                          }
+                        </p>
                       }
-                    </p>
-                  }
-                  @if (entry.answers.length >= segments.length) {
-                    <div class="entry-extra-answers">
-                      @for (answer of entry.answers.slice(segments.length - 1); track $index) {
-                        <p class="entry-answer">{{ formatAnswer(answer) }}</p>
+                      @if (card.answers.length >= segments().length) {
+                        <div class="entry-extra-answers">
+                          @for (answer of card.answers.slice(segments().length - 1); track $index) {
+                            <p class="entry-answer">{{ formatAnswer(answer) }}</p>
+                          }
+                        </div>
                       }
                     </div>
-                  }
-                </div>
-                @if (entry.votes !== null) {
-                  <span>{{ entry.votes }} {{ entry.votes === 1 ? 'voto' : 'votos' }}</span>
+                    @if (card.votes !== null) {
+                      <div class="entry-result">
+                        <span>{{ card.votes }} {{ card.votes === 1 ? 'voto' : 'votos' }}</span>
+                        @if (leading) { <strong class="entry-result-label">Más votada</strong> }
+                      </div>
+                    }
+                  </article>
                 }
-              </article>
-              <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(1)" aria-label="Siguiente respuesta">→</button>
-            </div>
-            @if (current.phase === 'vote') {
-              @if (current.voted) { <p class="status">Voto registrado. Puedes seguir viendo las respuestas.</p> }
-              @else {
-                <div class="actions">
-                  <button type="button" class="primary" [disabled]="entry.mine || busy() || !seconds()" (click)="vote(entry)">{{ entry.answers.length === 1 ? 'Votar esta carta' : 'Votar esta jugada' }} ↑</button>
-                  <span class="muted">{{ entry.mine ? 'Elige la respuesta de otra persona.' : 'También puedes deslizar la carta hacia arriba.' }}</span>
-                </div>
+                <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(1)" aria-label="Siguiente respuesta">→</button>
+              </div>
+              @if (current.phase === 'vote') {
+                @if (current.voted) { <p class="status action-feedback" role="status">Voto registrado. Puedes seguir viendo las respuestas.</p> }
+                @else {
+                  <div class="actions">
+                    <button type="button" class="primary" [disabled]="entry.mine || busy() || !seconds()" (click)="vote(entry)">{{ entry.answers.length === 1 ? 'Votar esta carta' : 'Votar esta jugada' }} ↑</button>
+                    <span class="muted">{{ entry.mine ? 'Elige la respuesta de otra persona.' : 'También puedes deslizar la carta hacia arriba.' }}</span>
+                  </div>
+                }
               }
+            } @else {
+              <p class="status">
+                {{ current.phase === 'vote'
+                  ? 'No hay jugadas de otros participantes para votar.'
+                  : 'Nadie jugó una carta en esta ronda.' }}
+              </p>
             }
-          } @else {
-            <p class="status">
-              {{ current.phase === 'vote'
-                ? 'No hay jugadas de otros participantes para votar.'
-                : 'Nadie jugó una carta en esta ronda.' }}
-            </p>
-          }
-          @if (current.phase === 'results') {
-            @if (current.host) {
-              <button type="button" class="primary next" [disabled]="busy()" (click)="request('next')">Siguiente ronda <span aria-hidden="true">→</span></button>
-            } @else { <p class="status">Esperando a que el anfitrión inicie la siguiente ronda.</p> }
+            @if (current.phase === 'results') {
+              @if (current.host) {
+                <button type="button" class="primary next" [disabled]="busy()" (click)="request('next')">Siguiente ronda <span aria-hidden="true">→</span></button>
+              } @else { <p class="status">Esperando a que el anfitrión inicie la siguiente ronda.</p> }
+            }
           }
         }
       }
