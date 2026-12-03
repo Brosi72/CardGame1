@@ -1,0 +1,6 @@
+{
+  "framework": "angular",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist/fuera-de-guion/browser",
+  "rewrites": [{"source": "/sala/:code", "destination": "/index.html"}]
+}
