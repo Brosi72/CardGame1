@@ -1,6 +1,7 @@
-import { Component, OnDestroy, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, OnDestroy, computed, provideZonelessChangeDetection, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { createClient } from '@supabase/supabase-js';
+import { suggestAnswer } from './answer-hint.mjs';
 import { config } from './config.generated';
 
 type Mode = 'elimination' | 'points';
@@ -12,6 +13,7 @@ type Room = {
   code: string; mode: Mode; phase: Phase; round: number; deadline: string | null;
   serverTime: string; host: boolean; prompt: string | null; pickCount: number; players: Player[];
   hand: Card[]; rerolls: number; playedCards: number[]; voted: string | null; entries: Entry[];
+  capacity?: number; progress?: { received: number; eligible: number } | null;
 };
 
 @Component({
@@ -21,6 +23,7 @@ type Room = {
 class Game implements OnDestroy {
   private readonly client = config.url && config.key ? createClient(config.url, config.key) : null;
   readonly configured = !!this.client;
+  readonly canShare = typeof navigator.share === 'function';
   readonly room = signal<Room | null>(null);
   readonly error = signal('');
   readonly busy = signal(false);
@@ -30,39 +33,66 @@ class Game implements OnDestroy {
   readonly index = signal(0);
   readonly selected = signal<number[]>([]);
   readonly seconds = signal(0);
+  readonly clockText = computed(() => {
+    const seconds = this.seconds();
+    return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  });
   readonly invite = signal(location.pathname.match(/^\/sala\/([a-f0-9]{10})\/?$/i)?.[1]?.toUpperCase() ?? '');
   readonly screen = signal<'create' | 'join'>(this.invite() ? 'join' : 'create');
   readonly mode = signal<Mode>('elimination');
-formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
-  const prefix = precedingText.trimEnd().replace(/[¿¡«“"'(]+$/u, '').trimEnd();
-  const capitalize = (firstSegment && prefix.length === 0) || /[.:]$/u.test(prefix);
+  readonly hintOpen = signal(false);
+  readonly rosterOpen = signal(false);
+  readonly slideDistance = signal(0);
+  readonly drag = signal({ x: 0, y: 0 });
+  readonly segments = computed(() => (this.room()?.prompt ?? '').split('___'));
+  readonly previewAnswers = computed(() => {
+    const hand = this.room()?.hand ?? [];
+    return this.selected().map(id => hand.find(card => card.id === id)?.body);
+  });
+  readonly hint = computed(() => {
+    const room = this.room();
+    const selected = this.selected();
+    if (!room?.prompt || room.phase !== 'pick' || room.playedCards.length || selected.length >= room.pickCount) return null;
+    return suggestAnswer(room.prompt, selected.length, room.hand, selected);
+  });
+  readonly mostVotes = computed(() => Math.max(0, ...(this.room()?.entries ?? []).map(entry => entry.votes ?? 0)));
 
-  return answer.trim().replace(/\.+$/u, '').replace(
-    /^([¿¡«“"'(]*)(\p{L})/u,
-    (_, opening: string, first: string) =>
-      opening + (capitalize ? first.toUpperCase() : first.toLowerCase()),
-  );
-}
+  formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
+    const prefix = precedingText.trimEnd().replace(/[¿¡«“"'(]+$/u, '').trimEnd();
+    const capitalize = (firstSegment && prefix.length === 0) || /[.:]$/u.test(prefix);
+
+    return answer.trim().replace(/\.+$/u, '').replace(
+      /^([¿¡«“"'(]*)(\p{L})/u,
+      (_, opening: string, first: string) =>
+        opening + (capitalize ? first.toUpperCase() : first.toLowerCase()),
+    );
+  }
+
   private votingEntries(room: Room): Entry[] {
-  const viewer = room.players.find(player => player.mine);
-  if (!viewer || room.entries.length === 0) return room.entries;
+    if (room.phase !== 'vote') {
+      return [...room.entries].sort((a, b) => (b.votes ?? 0) - (a.votes ?? 0));
+    }
 
-  return room.entries
-    .filter(entry => room.phase !== 'vote' || !entry.mine)
-    .map(entry => {
-      // La clave da a cada votante un orden estable para estas jugadas.
-      const key = `${viewer.id}:${entry.id}`;
-      let rank = 2166136261;
+    const viewer = room.players.find(player => player.mine);
+    if (!viewer || room.entries.length === 0) return room.entries;
 
-      for (const char of key) {
-        rank = Math.imul(rank ^ char.charCodeAt(0), 16777619);
-      }
+    return room.entries
+      .filter(entry => !entry.mine)
+      .map(entry => {
+        // La clave da a cada votante un orden estable para estas jugadas.
+        const key = `${viewer.id}:${entry.id}`;
+        let rank = 2166136261;
 
-      return { entry, rank: rank >>> 0 };
-    })
-    .sort((a, b) => a.rank - b.rank || a.entry.id.localeCompare(b.entry.id))
-    .map(({ entry }) => entry);
-}
+        for (const char of key) {
+          rank = Math.imul(rank ^ char.charCodeAt(0), 16777619);
+        }
+
+        return { entry, rank: rank >>> 0 };
+      })
+      .sort((a, b) => a.rank - b.rank || a.entry.id.localeCompare(b.entry.id))
+      .map(({ entry }) => entry);
+  }
+
   name = '';
   code = this.invite();
   private syncing = false;
@@ -71,7 +101,7 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
   private timeOffset = 0;
   private readonly syncTimer = setInterval(() => {
     if (this.room() && !this.syncing && !this.busy()) void this.request('state', {}, true);
-  }, 1800);
+  }, 1650 + Math.floor(Math.random() * 450));
   private readonly clockTimer = setInterval(() => this.updateClock(), 200);
 
   constructor() {
@@ -135,6 +165,9 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
       if (this.room()?.round !== next.round || this.room()?.phase !== next.phase) {
         this.index.set(0);
         this.selected.set([]);
+        this.hintOpen.set(false);
+        this.slideDistance.set(0);
+        this.cancelGesture();
       }
       if (action === 'reroll' || next.playedCards.length) this.selected.set([]);
       next.entries = this.votingEntries(next);
@@ -150,9 +183,13 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
       if (quiet) {
         if (this.revision === revision) this.disconnected.set(true);
       } else {
-        const message = (failure as { message?: string }).message ?? '';
-        this.error.set(/^(?:[A-ZÁÉÍÓÚÑa-záéíóúñ¿]).*\.$/.test(message) && (failure as { code?: string }).code === 'P0001'
-          ? message : 'No se ha podido conectar. Inténtalo de nuevo.');
+        const { message = '', code, status } = failure as { message?: string; code?: string; status?: number };
+        if (status === 429) {
+          this.error.set('Hay muchas conexiones a la vez. Espera un momento y vuelve a intentarlo.');
+        } else {
+          this.error.set(/^(?:[A-ZÁÉÍÓÚÑa-záéíóúñ¿]).*\.$/.test(message) && code === 'P0001'
+            ? message : 'No se ha podido conectar. Inténtalo de nuevo.');
+        }
       }
     } finally {
       if (quiet) this.syncing = false;
@@ -196,6 +233,14 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
     }
   }
 
+  async shareLink() {
+    try {
+      await navigator.share({ title: 'Cartas contra la humanidad', url: this.inviteLink });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) await this.copyLink();
+    }
+  }
+
   get inviteLink() {
     return location.origin + '/sala/' + this.room()?.code;
   }
@@ -219,9 +264,17 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
     });
   }
 
-  move(delta: number) {
+  move(delta: number, event?: Event) {
+    event?.preventDefault();
     const count = this.room()?.entries.length ?? 0;
-    if (count) this.index.update(position => (position + delta + count) % count);
+    if (count < 2) return;
+    this.showEntry((this.index() + delta + count) % count, delta);
+  }
+
+  showEntry(position: number, direction = Math.sign(position - this.index())) {
+    if (position === this.index()) return;
+    this.slideDistance.set(direction * 30);
+    this.index.set(position);
   }
 
   vote(entry: Entry) {
@@ -238,10 +291,24 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
     this.gesture = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
   }
 
+  moveGesture(event: PointerEvent) {
+    const start = this.gesture;
+    if (!start || event.pointerId !== start.pointer) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      this.drag.set({ x: Math.max(-35, Math.min(35, dx * 0.3)), y: 0 });
+    } else {
+      const current = this.room();
+      const canVote = current?.phase === 'vote' && !current.voted && !!this.seconds();
+      this.drag.set({ x: 0, y: canVote ? Math.max(-24, Math.min(0, dy * 0.3)) : 0 });
+    }
+  }
+
   endGesture(event: PointerEvent, entry: Entry) {
     const start = this.gesture;
-    this.gesture = null;
     if (!start || event.pointerId !== start.pointer) return;
+    this.cancelGesture();
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy)) this.move(dx < 0 ? 1 : -1);
@@ -250,6 +317,7 @@ formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
 
   cancelGesture() {
     this.gesture = null;
+    this.drag.set({ x: 0, y: 0 });
   }
 }
 

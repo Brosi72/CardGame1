@@ -5,13 +5,15 @@
   "scripts": {
     "start": "node scripts/config.mjs && ng serve",
     "build": "node scripts/config.mjs && ng build",
-    "test": "node --test scripts/game.test.mjs"
+    "test": "node --test scripts/game.test.mjs scripts/answer-hint.test.mjs"
   },
   "dependencies": {
     "@angular/common": "~20.3.0",
     "@angular/compiler": "~20.3.0",
     "@angular/core": "~20.3.0",
     "@angular/platform-browser": "~20.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/dm-sans": "^5.3.0",
     "@supabase/supabase-js": "^2.100.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.8.0"
