@@ -99,20 +99,6 @@ legend { padding: 0; }
   background: #edf2ff;
   color: var(--blue);
 }
-.entry {
-  min-height: 210px;
-  padding: clamp(1rem, 4vw, 1.75rem);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: .8rem;
-  touch-action: none;
-  user-select: none;
-  border: 1px solid #c6d3fc;
-  border-radius: 15px;
-  background: #edf2ff;
-  color: var(--blue);
-}
 
 .entry-text {
   font: bold clamp(1.22rem, 4vw, 2.1rem)/1.35 Georgia, serif;
@@ -128,7 +114,7 @@ legend { padding: 0; }
   color: var(--red);
 }
 
-.entry-extra-asnswers {
+.entry-extra-answers {
   display: grid;
   gap: .35rem;
 }
@@ -136,8 +122,6 @@ legend { padding: 0; }
 .entry-prompt + .entry-extra-answers {
   margin-top: .5rem;
 }
-.entry strong { font: bold clamp(1.22rem, 4vw, 2.1rem) Georgia, serif; }
-.answer-list { margin: 0; padding-inline-start: 1.65rem; display: grid; gap: .55rem; }
 .pick-position { margin-inline-end: .25rem; }
 .next { margin-top: 1rem; }
 @media (max-width: 760px) {

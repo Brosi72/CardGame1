@@ -18,7 +18,7 @@
         </div>
         <div class="sample reply">
           <span class="caption">✺ &nbsp; La respuesta</span>
-          <strong>Un GPS que te juzga.</strong>
+          <strong>Un GPS que te juzga</strong>
           <span class="card-foot">Cartas contra la humanidad</span>
         </div>
       </div>
@@ -80,14 +80,12 @@
           <div class="round-top"><span class="caption">✦ &nbsp; Ronda {{ current.round }}</span>
           @if (current.deadline) { <span class="clock" [class.ending]="seconds() <= 5" aria-label="Segundos restantes">{{ seconds() }} s</span> }</div>
           <h1>{{ current.prompt }}</h1>
-          
-          @if (current.pickCount > 1) {
-  <span class="caption">Juega {{ current.pickCount }} cartas en orden</span>
-}
-        
+          @if (current.phase === 'pick' && current.pickCount > 1) {
+            <span class="caption">Juega {{ current.pickCount }} cartas en orden</span>
+          }
         </div>
         @if (current.phase === 'pick') {
-          <div class="play-heading"><h2>Tu mano</h2><span class="muted">{{ current.hand.length }} cartas</span></div>
+          <div class="play-heading"><h2>Tu mano</h2><span class="muted">{{ current.hand.length }} {{ current.hand.length === 1 ? 'carta' : 'cartas' }}</span></div>
           @if (!current.hand.length) { <p class="status">Te has quedado sin cartas. Puedes seguir votando.</p> }
           @else {
             <div class="hand">
@@ -98,7 +96,7 @@
                   [disabled]="!!current.playedCards.length || busy() || !seconds()"
                   (click)="selectCard(card.id, current.pickCount)">
                   @if (position >= 0 && current.pickCount > 1) { <span class="pick-position" [attr.aria-label]="'Respuesta ' + (position + 1)">{{ position + 1 }}.</span> }
-                  {{ card.body }}
+                  {{ formatAnswer(card.body) }}
                 </button>
               }
             </div>
@@ -126,50 +124,39 @@
             @let segments = (current.prompt ?? '').split('___');
             <div class="carousel" aria-label="Carrusel de respuestas">
               <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(-1)" aria-label="Respuesta anterior">←</button>
-              
-              
-            <article
-  class="entry"
-  tabindex="0"
-  (keydown.arrowleft)="move(-1)"
-  (keydown.arrowright)="move(1)"
-  (pointerdown)="startGesture($event)"
-  (pointerup)="endGesture($event, entry)"
-  (pointercancel)="cancelGesture()"
->
-  <span class="caption">
-    {{ entry.author || (entry.mine ? 'Tu jugada' : 'Respuesta anónima') }}
-  </span>
-
-  <div class="entry-text">
-    @if (current.prompt) {
-      <p class="entry-prompt">
-        @for (segment of segments; track $index; let first = $first, last = $last) {
-  <span>{{ segment }}</span>
-  @if (!last) {
-    <strong class="entry-answer">
-      {{ formatAnswer(entry.answers.at($index) ?? '___', segment, first) }}
-    </strong>
-  }
-}
-      </p>
-    }
-
-    @if (entry.answers.length >= segments.length) {
-      <div class="entry-extra-answers">
-        @for (answer of entry.answers.slice(segments.length - 1); track $index) {
-          <p class="entry-answer">{{ answer }}</p>
-        }
-      </div>
-    }
-  </div>
-
-  @if (entry.votes !== null) {
-    <span>{{ entry.votes }} {{ entry.votes === 1 ? 'voto' : 'votos' }}</span>
-  }
-</article>
-
-
+              <article
+                class="entry"
+                tabindex="0"
+                (keydown.arrowleft)="move(-1)"
+                (keydown.arrowright)="move(1)"
+                (pointerdown)="startGesture($event)"
+                (pointerup)="endGesture($event, entry)"
+                (pointercancel)="cancelGesture()"
+              >
+                <span class="caption">{{ entry.author || (entry.mine ? 'Tu jugada' : 'Respuesta anónima') }}</span>
+                <div class="entry-text">
+                  @if (current.prompt) {
+                    <p class="entry-prompt">
+                      @for (segment of segments; track $index; let first = $first, last = $last) {
+                        <span>{{ segment }}</span>
+                        @if (!last) {
+                          <strong class="entry-answer">{{ formatAnswer(entry.answers.at($index) ?? '___', segment, first) }}</strong>
+                        }
+                      }
+                    </p>
+                  }
+                  @if (entry.answers.length >= segments.length) {
+                    <div class="entry-extra-answers">
+                      @for (answer of entry.answers.slice(segments.length - 1); track $index) {
+                        <p class="entry-answer">{{ formatAnswer(answer) }}</p>
+                      }
+                    </div>
+                  }
+                </div>
+                @if (entry.votes !== null) {
+                  <span>{{ entry.votes }} {{ entry.votes === 1 ? 'voto' : 'votos' }}</span>
+                }
+              </article>
               <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(1)" aria-label="Siguiente respuesta">→</button>
             </div>
             @if (current.phase === 'vote') {
@@ -182,12 +169,12 @@
               }
             }
           } @else {
-  <p class="status">
-    {{ current.phase === 'vote'
-      ? 'No hay jugadas de otros participantes para votar.'
-      : 'Nadie jugó una carta en esta ronda.' }}
-  </p>
-}
+            <p class="status">
+              {{ current.phase === 'vote'
+                ? 'No hay jugadas de otros participantes para votar.'
+                : 'Nadie jugó una carta en esta ronda.' }}
+            </p>
+          }
           @if (current.phase === 'results') {
             @if (current.host) {
               <button type="button" class="primary next" [disabled]="busy()" (click)="request('next')">Siguiente ronda <span aria-hidden="true">→</span></button>

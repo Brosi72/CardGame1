@@ -33,36 +33,39 @@ class Game implements OnDestroy {
   readonly invite = signal(location.pathname.match(/^\/sala\/([a-f0-9]{10})\/?$/i)?.[1]?.toUpperCase() ?? '');
   readonly screen = signal<'create' | 'join'>(this.invite() ? 'join' : 'create');
   readonly mode = signal<Mode>('elimination');
-formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
-  const prefix = precedingText.trimEnd().replace(/[¿¡«“"'(]+$/u, '').trimEnd();
-  const capitalize = (firstSegment && prefix.length === 0) || /[.:]$/u.test(prefix);
 
-  return answer.trim().replace(/\.+$/u, '').replace(
-    /^([¿¡«“"'(]*)(\p{L})/u,
-    (_, opening: string, first: string) =>
-      opening + (capitalize ? first.toUpperCase() : first.toLowerCase()),
-  );
-}
+  formatAnswer(answer: string, precedingText = '', firstSegment = true): string {
+    const prefix = precedingText.trimEnd().replace(/[¿¡«“"'(]+$/u, '').trimEnd();
+    const capitalize = (firstSegment && prefix.length === 0) || /[.:]$/u.test(prefix);
+
+    return answer.trim().replace(/\.+$/u, '').replace(
+      /^([¿¡«“"'(]*)(\p{L})/u,
+      (_, opening: string, first: string) =>
+        opening + (capitalize ? first.toUpperCase() : first.toLowerCase()),
+    );
+  }
+
   private votingEntries(room: Room): Entry[] {
-  const viewer = room.players.find(player => player.mine);
-  if (!viewer || room.entries.length === 0) return room.entries;
+    const viewer = room.players.find(player => player.mine);
+    if (!viewer || room.entries.length === 0) return room.entries;
 
-  return room.entries
-    .filter(entry => room.phase !== 'vote' || !entry.mine)
-    .map(entry => {
-      // La clave da a cada votante un orden estable para estas jugadas.
-      const key = `${viewer.id}:${entry.id}`;
-      let rank = 2166136261;
+    return room.entries
+      .filter(entry => room.phase !== 'vote' || !entry.mine)
+      .map(entry => {
+        // La clave da a cada votante un orden estable para estas jugadas.
+        const key = `${viewer.id}:${entry.id}`;
+        let rank = 2166136261;
 
-      for (const char of key) {
-        rank = Math.imul(rank ^ char.charCodeAt(0), 16777619);
-      }
+        for (const char of key) {
+          rank = Math.imul(rank ^ char.charCodeAt(0), 16777619);
+        }
 
-      return { entry, rank: rank >>> 0 };
-    })
-    .sort((a, b) => a.rank - b.rank || a.entry.id.localeCompare(b.entry.id))
-    .map(({ entry }) => entry);
-}
+        return { entry, rank: rank >>> 0 };
+      })
+      .sort((a, b) => a.rank - b.rank || a.entry.id.localeCompare(b.entry.id))
+      .map(({ entry }) => entry);
+  }
+
   name = '';
   code = this.invite();
   private syncing = false;

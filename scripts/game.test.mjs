@@ -15,6 +15,7 @@ await db.exec(`
 await db.exec(sql);
 await db.exec(await readFile(new URL('../supabase/migrations/202612030002_points_replenish.sql', import.meta.url), 'utf8'));
 await db.exec(await readFile(new URL('../supabase/migrations/202612030003_picks_mazo_es.sql', import.meta.url), 'utf8'));
+await db.exec(await readFile(new URL('../supabase/migrations/202612030004_tiempo_de_ronda.sql', import.meta.url), 'utf8'));
 
 const alex = '00000000-0000-4000-8000-000000000001';
 const vero = '00000000-0000-4000-8000-000000000002';
@@ -75,12 +76,13 @@ test('reparte manos únicas, oculta la identidad, valida votos y aplica una pér
   const d = await game(dani, 'state', code);
   assert.equal(first.phase, 'pick');
   assert.equal(new Set([...first.hand, ...v.hand, ...d.hand].map(card => card.id)).size, 18);
-  assert.equal(Math.round((Date.parse(first.deadline) - Date.parse(first.serverTime)) / 1000), 30);
+  assert.equal(Math.round((Date.parse(first.deadline) - Date.parse(first.serverTime)) / 1000), 60);
   await assert.rejects(game(alex, 'play', code, { card: v.hand[0].id, round: 1 }), /tu mano/);
   await assert.rejects(game(alex, 'reroll', code, { round: 1 }), /una o dos/);
   await askAllToPlay(code);
   const choosing = await game(alex, 'state', code);
   assert.equal(choosing.phase, 'vote');
+  assert.equal(Math.round((Date.parse(choosing.deadline) - Date.parse(choosing.serverTime)) / 1000), 60);
   assert.equal(choosing.entries.length, 3);
   assert(choosing.entries.every(entry => entry.author === null && entry.votes === null));
   const own = choosing.entries.find(entry => entry.mine);
