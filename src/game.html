@@ -1,26 +1,34 @@
 <header class="site-header">
-  <a class="brand" href="/" (click)="home($event)"><span class="mark" aria-hidden="true">✦</span> Cartas contra la humanidad</a>
-  @if (room(); as current) { <span class="room-tag">Sala {{ current.code }}</span> }
-  @else { <span class="caption top-caption">Juego de cartas multijugador</span> }
+  <div class="site-bar">
+    <a class="brand" href="/" (click)="home($event)"><span class="mark" aria-hidden="true"></span> Cartas contra la humanidad</a>
+    @if (room(); as current) {
+      <div class="room-tag"><span>Sala</span><strong>{{ current.code }}</strong></div>
+    }
+  </div>
 </header>
 
 <main>
 @if (!room()) {
   <section class="landing">
     <div class="hero">
-      <h1>Cartas contra <em>la humanidad</em></h1>
-      <p>Una frase. Seis cartas.<br>La mejor respuesta la elige el grupo.</p>
-      <div class="deck" aria-hidden="true">
-        <div class="sample prompt">
-          <span class="caption">✦ &nbsp; La frase</span>
-          <strong>El premio del bingo solidario resultó ser <u>___</u>.</strong>
-          <span class="card-foot">Cartas contra la humanidad</span>
-        </div>
-        <div class="sample reply">
-          <span class="caption">✺ &nbsp; La respuesta</span>
-          <strong>Un GPS que te juzga</strong>
-          <span class="card-foot">Cartas contra la humanidad</span>
-        </div>
+      <h1>Cartas contra <span>la humanidad</span></h1>
+      <p>Tienes seis cartas para rematar la frase. La mesa decide cuál gana.</p>
+      <ul class="launch-facts">
+        <li>2–20 jugadores</li>
+        <li>Sin registro</li>
+      </ul>
+    </div>
+    <div class="deck" aria-hidden="true">
+      <div class="deck-back"></div>
+      <div class="sample prompt">
+        <span class="caption">La frase</span>
+        <strong>La culpa fue de <u>___</u>.</strong>
+        <span class="card-foot">Cartas contra la humanidad</span>
+      </div>
+      <div class="sample reply">
+        <span class="caption">La respuesta</span>
+        <strong>Un GPS que te juzga</strong>
+        <span class="card-foot">Cartas contra la humanidad</span>
       </div>
     </div>
 
@@ -30,7 +38,7 @@
         <button type="button" [class.active]="screen() === 'join'" [attr.aria-pressed]="screen() === 'join'" (click)="setScreen('join')">Unirme</button>
       </div>
       <h2 id="setup-title">{{ screen() === 'create' ? 'Monta una partida' : 'Únete a la partida' }}</h2>
-      <p class="muted">{{ screen() === 'create' ? 'De 2 a 8 jugadores. Invita a tus amigos con un enlace.' : 'Entra con tu nombre y el código de la sala.' }}</p>
+      <p class="muted">{{ screen() === 'create' ? 'Elige el modo e invita a tus amigos por enlace.' : 'Usa el código o el enlace que te han enviado.' }}</p>
       <form (submit)="submit($event)">
         <label for="name">Tu nombre</label>
         <input id="name" [value]="name" (input)="name = $any($event.target).value" placeholder="Ej. Alex" maxlength="20" required autocomplete="nickname">
@@ -52,7 +60,10 @@
         }
         @if (!configured) { <p class="status">Conecta Supabase para abrir las salas online.</p> }
         @if (error()) { <p class="status error" role="alert">{{ error() }}</p> }
-        <button class="primary" type="submit" [disabled]="!configured || busy() || connecting()">{{ busy() || connecting() ? 'Conectando…' : screen() === 'create' ? 'Crear sala' : 'Entrar a la sala' }}</button>
+        <button class="primary" type="submit" [disabled]="!configured || busy() || connecting()">
+          {{ busy() || connecting() ? 'Conectando…' : screen() === 'create' ? 'Crear sala' : 'Entrar a la sala' }}
+          <span class="button-arrow" aria-hidden="true">→</span>
+        </button>
       </form>
     </section>
   </section>
@@ -63,25 +74,32 @@
       @if (disconnected()) { <p class="status" role="status">Reconectando con la sala…</p> }
       @if (current.phase === 'lobby') {
         <div class="panel lobby">
-          <div class="caption">{{ current.mode === 'elimination' ? 'Eliminación' : 'Puntos' }}</div>
+          <div class="lobby-head">
+            <div class="caption mode-label">{{ current.mode === 'elimination' ? 'Eliminación' : 'Puntos' }}</div>
+            <span class="lobby-count">{{ current.players.length }} {{ current.players.length === 1 ? 'jugador' : 'jugadores' }} en la sala</span>
+          </div>
           <h1>Sala de espera</h1>
           <p>Comparte el enlace de invitación. La partida puede empezar cuando seáis al menos dos.</p>
           <label for="invite-link">Enlace de invitación</label>
           <div class="copy">
             <input id="invite-link" type="url" readonly [value]="inviteLink" (focus)="$any($event.target).select()">
-            <button type="button" class="secondary" [class.copied]="copied()" (click)="copyLink()">{{ copied() ? 'Copiado' : 'Copiar enlace' }}</button>
+            <div class="invite-actions">
+              <button type="button" class="secondary" [class.copied]="copied()" (click)="copyLink()">{{ copied() ? 'Copiado' : 'Copiar enlace' }}</button>
+              @if (canShare) { <button type="button" class="secondary" (click)="shareLink()">Compartir</button> }
+            </div>
           </div>
           @if (current.host) {
-            <button type="button" class="primary" [disabled]="busy() || current.players.length < 2" (click)="request('start')">Empezar partida <span aria-hidden="true">→</span></button>
+            <button type="button" class="primary" [disabled]="busy() || current.players.length < 2" (click)="request('start')">Empezar partida <span class="button-arrow" aria-hidden="true">→</span></button>
           } @else { <p class="status">Esperando a que el anfitrión empiece la partida.</p> }
         </div>
       } @else {
         @for (round of [current.round]; track round) {
           <div class="prompt round-card">
             <div class="round-top">
-              <span class="caption">✦ &nbsp; Ronda {{ round }}</span>
+              <span class="caption round-number">Ronda {{ round }}</span>
               @if (current.deadline) {
-                <span class="clock" [class.ending]="seconds() <= 5" aria-label="Segundos restantes">{{ seconds() }} s</span>
+                <span class="clock" [class.ending]="seconds() <= 5" role="timer"
+                  [attr.aria-label]="'Quedan ' + seconds() + ' segundos'">{{ clockText() }}</span>
               }
             </div>
             <h1>
@@ -108,7 +126,14 @@
               }
             }
             @if (current.phase === 'pick' && current.pickCount > 1) {
-              <span class="caption">Juega {{ current.pickCount }} cartas en orden</span>
+              <span class="round-instruction">Juega {{ current.pickCount }} cartas en orden</span>
+            }
+            @if (current.progress; as progress) {
+              <div class="round-progress">
+                <span>{{ progress.received }} de {{ progress.eligible }} {{ current.phase === 'pick' ? 'han respondido' : 'han votado' }}</span>
+                <progress [value]="progress.received" [max]="progress.eligible"
+                  [attr.aria-label]="current.phase === 'pick' ? 'Respuestas recibidas' : 'Votos recibidos'"></progress>
+              </div>
             }
           </div>
         }
@@ -145,9 +170,20 @@
                   [attr.aria-pressed]="position >= 0"
                   [disabled]="!!current.playedCards.length || busy() || !seconds()"
                   (click)="selectCard(card.id, current.pickCount)">
-                  @if (position >= 0 && current.pickCount > 1) { <span class="pick-position" [attr.aria-label]="'Respuesta ' + (position + 1)">{{ position + 1 }}.</span> }
-                  {{ formatAnswer(card.body) }}
-                  @if (suggested) { <span class="hint-mark">Pista</span> }
+                  <span class="hand-card-meta">
+                    @if (position >= 0) {
+                      @if (current.pickCount > 1) {
+                        <span class="pick-position" [attr.aria-label]="'Respuesta ' + (position + 1)">{{ position + 1 }}</span>
+                      } @else {
+                        <span class="pick-position" aria-hidden="true">✓</span>
+                      }
+                    } @else if (suggested) {
+                      <span class="hint-mark">Pista</span>
+                    } @else {
+                      <span class="card-corner" aria-hidden="true"></span>
+                    }
+                  </span>
+                  <span class="hand-card-text">{{ formatAnswer(card.body) }}</span>
                 </button>
               }
             </div>
@@ -167,15 +203,13 @@
           @for (phase of [current.phase]; track phase) {
             <div class="play-heading">
               <h2 class="phase-title">{{ phase === 'vote' ? 'Vota una respuesta' : phase === 'finished' ? 'Fin de la partida' : 'Resultado de la ronda' }}</h2>
-              @if (current.entries.length) { <span class="muted">{{ index() + 1 }} / {{ current.entries.length }}</span> }
             </div>
             @if (phase === 'finished') {
               <p class="final-result" role="status">{{ winners ? 'Victoria de ' + winners : 'La partida termina sin ganador.' }}</p>
             }
             @if (current.entries[index()]; as entry) {
-              <div class="carousel" tabindex="0" role="group" aria-label="Carrusel de respuestas"
+              <div #carousel class="carousel" tabindex="0" role="group" aria-label="Carrusel de respuestas"
                 (keydown.arrowleft)="move(-1, $event)" (keydown.arrowright)="move(1, $event)">
-                <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(-1)" aria-label="Respuesta anterior">←</button>
                 @for (card of [entry]; track card.id) {
                   @let leading = card.votes !== null && mostVotes() > 0 && card.votes === mostVotes();
                   <article
@@ -218,7 +252,22 @@
                     }
                   </article>
                 }
-                <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(1)" aria-label="Siguiente respuesta">→</button>
+                <div class="carousel-controls">
+                  <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(-1)" aria-label="Respuesta anterior">←</button>
+                  <span class="carousel-position">{{ index() + 1 }} / {{ current.entries.length }}</span>
+                  <button type="button" class="arrow" [disabled]="current.entries.length < 2" (click)="move(1)" aria-label="Siguiente respuesta">→</button>
+                </div>
+                @if (current.entries.length > 4) {
+                  <details #jumpList class="jump" (keydown.arrowleft)="$event.stopPropagation()" (keydown.arrowright)="$event.stopPropagation()">
+                    <summary>Ir a una jugada</summary>
+                    <div class="jump-grid">
+                      @for (listed of current.entries; track listed.id) {
+                        <button type="button" [attr.aria-label]="'Jugada ' + ($index + 1)" [attr.aria-current]="$index === index() ? 'true' : null"
+                          (click)="showEntry($index); jumpList.open = false; carousel.focus()">{{ $index + 1 }}</button>
+                      }
+                    </div>
+                  </details>
+                }
               </div>
               @if (current.phase === 'vote') {
                 @if (current.voted) { <p class="status action-feedback" role="status">Voto registrado. Puedes seguir viendo las respuestas.</p> }
@@ -238,18 +287,24 @@
             }
             @if (current.phase === 'results') {
               @if (current.host) {
-                <button type="button" class="primary next" [disabled]="busy()" (click)="request('next')">Siguiente ronda <span aria-hidden="true">→</span></button>
+                <button type="button" class="primary next" [disabled]="busy()" (click)="request('next')">Siguiente ronda <span class="button-arrow" aria-hidden="true">→</span></button>
               } @else { <p class="status">Esperando a que el anfitrión inicie la siguiente ronda.</p> }
             }
           }
         }
       }
     </section>
-    <aside class="panel players">
-      <div class="play-heading"><h2>Jugadores</h2><span class="muted">{{ current.players.length }}/8</span></div>
-      <ul>
+    <aside class="panel players" [class.roster-open]="rosterOpen()">
+      <div class="play-heading">
+        <h2>Jugadores</h2>
+        <span class="player-total">{{ current.players.length }} / {{ current.capacity ?? 8 }}</span>
+        <button type="button" class="roster-toggle" aria-controls="roster" [attr.aria-expanded]="rosterOpen()" (click)="rosterOpen.set(!rosterOpen())">
+          {{ rosterOpen() ? 'Ocultar lista' : 'Ver lista' }}
+        </button>
+      </div>
+      <ul id="roster">
         @for (player of current.players; track player.id) {
-          <li>
+          <li [class.player-mine]="player.mine">
             <span class="avatar" aria-hidden="true">{{ player.name.slice(0, 1).toUpperCase() }}</span>
             <div><strong>{{ player.name }}{{ player.mine ? ' (tú)' : '' }}</strong>@if (player.host) { <small>Anfitrión</small> }</div>
             @if (current.phase !== 'lobby') {

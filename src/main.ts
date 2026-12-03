@@ -13,6 +13,7 @@ type Room = {
   code: string; mode: Mode; phase: Phase; round: number; deadline: string | null;
   serverTime: string; host: boolean; prompt: string | null; pickCount: number; players: Player[];
   hand: Card[]; rerolls: number; playedCards: number[]; voted: string | null; entries: Entry[];
+  capacity?: number; progress?: { received: number; eligible: number } | null;
 };
 
 @Component({
@@ -22,6 +23,7 @@ type Room = {
 class Game implements OnDestroy {
   private readonly client = config.url && config.key ? createClient(config.url, config.key) : null;
   readonly configured = !!this.client;
+  readonly canShare = typeof navigator.share === 'function';
   readonly room = signal<Room | null>(null);
   readonly error = signal('');
   readonly busy = signal(false);
@@ -31,10 +33,15 @@ class Game implements OnDestroy {
   readonly index = signal(0);
   readonly selected = signal<number[]>([]);
   readonly seconds = signal(0);
+  readonly clockText = computed(() => {
+    const seconds = this.seconds();
+    return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  });
   readonly invite = signal(location.pathname.match(/^\/sala\/([a-f0-9]{10})\/?$/i)?.[1]?.toUpperCase() ?? '');
   readonly screen = signal<'create' | 'join'>(this.invite() ? 'join' : 'create');
   readonly mode = signal<Mode>('elimination');
   readonly hintOpen = signal(false);
+  readonly rosterOpen = signal(false);
   readonly slideDistance = signal(0);
   readonly drag = signal({ x: 0, y: 0 });
   readonly segments = computed(() => (this.room()?.prompt ?? '').split('___'));
@@ -94,7 +101,7 @@ class Game implements OnDestroy {
   private timeOffset = 0;
   private readonly syncTimer = setInterval(() => {
     if (this.room() && !this.syncing && !this.busy()) void this.request('state', {}, true);
-  }, 1800);
+  }, 1650 + Math.floor(Math.random() * 450));
   private readonly clockTimer = setInterval(() => this.updateClock(), 200);
 
   constructor() {
@@ -176,9 +183,13 @@ class Game implements OnDestroy {
       if (quiet) {
         if (this.revision === revision) this.disconnected.set(true);
       } else {
-        const message = (failure as { message?: string }).message ?? '';
-        this.error.set(/^(?:[A-ZÁÉÍÓÚÑa-záéíóúñ¿]).*\.$/.test(message) && (failure as { code?: string }).code === 'P0001'
-          ? message : 'No se ha podido conectar. Inténtalo de nuevo.');
+        const { message = '', code, status } = failure as { message?: string; code?: string; status?: number };
+        if (status === 429) {
+          this.error.set('Hay muchas conexiones a la vez. Espera un momento y vuelve a intentarlo.');
+        } else {
+          this.error.set(/^(?:[A-ZÁÉÍÓÚÑa-záéíóúñ¿]).*\.$/.test(message) && code === 'P0001'
+            ? message : 'No se ha podido conectar. Inténtalo de nuevo.');
+        }
       }
     } finally {
       if (quiet) this.syncing = false;
@@ -222,6 +233,14 @@ class Game implements OnDestroy {
     }
   }
 
+  async shareLink() {
+    try {
+      await navigator.share({ title: 'Cartas contra la humanidad', url: this.inviteLink });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) await this.copyLink();
+    }
+  }
+
   get inviteLink() {
     return location.origin + '/sala/' + this.room()?.code;
   }
@@ -249,8 +268,13 @@ class Game implements OnDestroy {
     event?.preventDefault();
     const count = this.room()?.entries.length ?? 0;
     if (count < 2) return;
-    this.slideDistance.set(delta * 30);
-    this.index.update(position => (position + delta + count) % count);
+    this.showEntry((this.index() + delta + count) % count, delta);
+  }
+
+  showEntry(position: number, direction = Math.sign(position - this.index())) {
+    if (position === this.index()) return;
+    this.slideDistance.set(direction * 30);
+    this.index.set(position);
   }
 
   vote(entry: Entry) {

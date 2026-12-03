@@ -16,6 +16,7 @@ await db.exec(sql);
 await db.exec(await readFile(new URL('../supabase/migrations/202612030002_points_replenish.sql', import.meta.url), 'utf8'));
 await db.exec(await readFile(new URL('../supabase/migrations/202612030003_picks_mazo_es.sql', import.meta.url), 'utf8'));
 await db.exec(await readFile(new URL('../supabase/migrations/202612030004_tiempo_de_ronda.sql', import.meta.url), 'utf8'));
+await db.exec(await readFile(new URL('../supabase/migrations/202612030005_salas_grandes.sql', import.meta.url), 'utf8'));
 
 const alex = '00000000-0000-4000-8000-000000000001';
 const vero = '00000000-0000-4000-8000-000000000002';
@@ -161,6 +162,7 @@ test('los plazos cierran la elección y el voto aunque alguien no participe', as
   const voting = await game(vero, 'state', code);
   assert.deepEqual(voting.hand, before.hand);
   assert.equal(voting.phase, 'vote');
+  assert.deepEqual(voting.progress, { received: 0, eligible: 2 });
   assert.equal(voting.entries[0].author, null);
   await db.query("update fuera.rooms set deadline=clock_timestamp()-interval '1 second' where code=$1", [code]);
   const done = await game(vero, 'state', code);
@@ -196,6 +198,45 @@ test('con dos jugadores se puede votar durante 90 segundos y el último voto cie
   });
   assert.equal(results.phase, 'results');
   assert.equal(results.deadline, null);
+});
+
+test('una sala de veinte completa un Pick 3 de Puntos con manos distintas y progreso anónimo', async () => {
+  const participants = Array.from({ length: 20 }, (_, i) =>
+    '00000000-0000-4000-8000-' + String(i + 100).padStart(12, '0'));
+  const [host] = participants;
+  const { code, capacity } = await game(host, 'create', null, { name: 'Jugador 1', mode: 'points', multi: true });
+  assert.equal(capacity, 20);
+  await Promise.all(participants.slice(1).map((player, index) =>
+    game(player, 'join', code, { name: 'Jugador ' + (index + 2), multi: true })));
+  await assert.rejects(game(luca, 'join', code, { name: 'Jugador 21' }), /llena/);
+  await db.query('insert into fuera.used_prompts select $1,id from fuera.prompts where pick_count<>3', [code]);
+  const start = await game(host, 'start', code);
+  assert.equal(start.pickCount, 3);
+  assert.deepEqual(start.progress, { received: 0, eligible: 20 });
+
+  const hands = await Promise.all(participants.map(player => game(player, 'state', code)));
+  assert.equal(new Set(hands.flatMap(state => state.hand.map(card => card.id))).size, 120);
+  const choices = hands.map(state => state.hand.slice(0, 3).map(card => card.id));
+  const plays = await Promise.all(participants.map((player, i) =>
+    game(player, 'play', code, { cards: choices[i], round: 1 })));
+  assert(plays.some(state => state.progress?.received === 10 && state.progress.eligible === 20));
+
+  const voting = await Promise.all(participants.map(player => game(player, 'state', code)));
+  const { entries, deadline, serverTime } = voting[0];
+  assert.equal(entries.length, 20);
+  assert(entries.every(entry => entry.author === null && entry.votes === null));
+  assert.equal(Math.round((Date.parse(deadline) - Date.parse(serverTime)) / 1000), 360);
+  assert.deepEqual(voting[0].progress, { received: 0, eligible: 20 });
+  const playedCards = new Set(choices.flat());
+  const replacements = voting.flatMap(state => state.hand.map(card => card.id));
+  assert(voting.every(state => state.hand.length === 6));
+  assert.equal(new Set(replacements).size, 120);
+  assert(replacements.every(card => !playedCards.has(card)));
+
+  const results = await Promise.all(participants.map((player, i) =>
+    game(player, 'vote', code, { choice: voting[i].entries.find(entry => !entry.mine).id, round: 1 })));
+  assert(results.some(state => state.progress?.received === 19 && state.progress.eligible === 20));
+  assert.equal(results.find(state => state.phase === 'results')?.deadline, null);
 });
 
 test('Pick 2 y Pick 3 mantienen el orden, cuentan una jugada y aplican las reglas de cada modo', async () => {
