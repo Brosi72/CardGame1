@@ -45,7 +45,10 @@ begin
     if v_plays=0 then
       update fuera.rooms set phase='results', deadline=null where code=p_room;
     else
-      update fuera.rooms set phase='vote', deadline=clock_timestamp()+interval '1 minute' where code=p_room;
+      update fuera.rooms set phase='vote',
+        deadline=clock_timestamp()+interval '1 minute'
+          + interval '15 seconds' * (select count(*) from fuera.players where room=p_room)
+        where code=p_room;
       perform fuera.advance(p_room);
     end if;
     return;

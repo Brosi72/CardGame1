@@ -82,7 +82,7 @@ test('reparte manos únicas, oculta la identidad, valida votos y aplica una pér
   await askAllToPlay(code);
   const choosing = await game(alex, 'state', code);
   assert.equal(choosing.phase, 'vote');
-  assert.equal(Math.round((Date.parse(choosing.deadline) - Date.parse(choosing.serverTime)) / 1000), 60);
+  assert.equal(Math.round((Date.parse(choosing.deadline) - Date.parse(choosing.serverTime)) / 1000), 105);
   assert.equal(choosing.entries.length, 3);
   assert(choosing.entries.every(entry => entry.author === null && entry.votes === null));
   const own = choosing.entries.find(entry => entry.mine);
@@ -168,6 +168,34 @@ test('los plazos cierran la elección y el voto aunque alguien no participe', as
   assert.equal(done.entries[0].author, 'Alex');
   assert.equal(done.entries[0].votes, 0);
   assert(done.players.every(player => player.score === 0));
+});
+
+test('con dos jugadores se puede votar durante 90 segundos y el último voto cierra la fase', async () => {
+  const { code } = await game(alex, 'create', null, { name: 'Alex', mode: 'points', multi: true });
+  await game(vero, 'join', code, { name: 'Vero' });
+  await game(alex, 'start', code);
+  for (const id of [alex, vero]) {
+    const { hand, pickCount, round } = await game(id, 'state', code);
+    await game(id, 'play', code, { cards: hand.slice(0, pickCount).map(card => card.id), round });
+  }
+
+  const voting = await game(alex, 'state', code);
+  assert.equal(voting.phase, 'vote');
+  assert.equal(Math.round((Date.parse(voting.deadline) - Date.parse(voting.serverTime)) / 1000), 90);
+
+  const first = await game(alex, 'vote', code, {
+    choice: voting.entries.find(entry => !entry.mine).id,
+    round: voting.round,
+  });
+  assert.equal(first.phase, 'vote');
+  assert.equal(first.deadline, voting.deadline);
+
+  const results = await game(vero, 'vote', code, {
+    choice: voting.entries.find(entry => entry.mine).id,
+    round: voting.round,
+  });
+  assert.equal(results.phase, 'results');
+  assert.equal(results.deadline, null);
 });
 
 test('Pick 2 y Pick 3 mantienen el orden, cuentan una jugada y aplican las reglas de cada modo', async () => {
